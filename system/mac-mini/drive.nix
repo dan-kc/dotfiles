@@ -41,8 +41,6 @@ let
       fi
       /usr/bin/install -d -o ${account} -g staff -m 700 ${uploads}
       /usr/bin/mdutil -i off ${mountPoint} >/dev/null
-      /usr/sbin/sharing -l -f json | ${jq} -e 'has("Drive")' >/dev/null \
-        || /usr/sbin/sharing -a ${share} -n Drive -S Drive -s 001 -g 000
     }
 
     /usr/bin/install -d -o root -g wheel -m 755 ${base} ${mountPoint}
@@ -191,6 +189,7 @@ in
   users.users.${account} = {
     inherit uid;
     description = "Drive file share";
+    home = share;
   };
   services.openssh.extraConfig = "DenyUsers ${account}";
 
