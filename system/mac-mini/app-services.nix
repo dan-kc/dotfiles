@@ -3,7 +3,7 @@ let
   user = config.system.primaryUser;
   home = config.users.users.${user}.home;
   appData = "${home}/Library/Application Support";
-  helm = "${appData}/helm";
+  helm = "${home}/.helm";
   mindMap = "${appData}/Mind Map Sync";
   retent = "${appData}/retent-ios";
   projects = "${home}/projects";
