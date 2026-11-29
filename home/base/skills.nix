@@ -37,6 +37,8 @@ in
     lib.concatMap (skill: [
       (install ".claude/skills" skill skill)
       (install ".agents/skills" skill (codexSkill skill))
+      # Antigravity honours disable-model-invocation.
+      (install ".gemini/config/skills" skill skill)
     ]) skills
     ++ [
       {
@@ -44,6 +46,8 @@ in
         ".agents/skills/bro".source = ./skills/pstack/bro;
         ".agents/skills/unslop".source = ./skills/pstack/unslop;
         ".claude/skills/unslop".source = ./skills/pstack/unslop;
+        ".gemini/config/skills/bro".source = ./skills/pstack/bro;
+        ".gemini/config/skills/unslop".source = ./skills/pstack/unslop;
         ".pi/agent/skills/bro".source = ./skills/pstack/bro;
       }
     ]

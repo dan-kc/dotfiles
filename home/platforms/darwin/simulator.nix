@@ -36,6 +36,7 @@ in
       }) [
         ".agents/skills"
         ".claude/skills"
+        ".gemini/config/skills"
       ]
     );
   };
