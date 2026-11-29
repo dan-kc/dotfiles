@@ -210,15 +210,18 @@ in
     ${tailscale} serve --bg --https=${toString httpsPort} http://127.0.0.1:${toString webdavPort} >/dev/null \
       || echo "warning: tailscale serve for the drive failed; rerun darwin-rebuild once Tailscale is up" >&2
 
-    # macOS only stores the SMB-NT hash when the password is set, and pwpolicy needs the
-    # ShadowHash authority that only a first password creates, so the password is set twice.
+    # nix-darwin creates the account without an AuthenticationAuthority, and without one
+    # neither `dscl -passwd` nor pwpolicy stores an SMB-NT hash, so smbd rejects every login.
+    # Writing the authority with SMB-NT in its hash list makes the next password set store it.
+    authority=";ShadowHash;HASHLIST:<SALTED-SHA512-PBKDF2,SRP-RFC5054-4096-SHA512-PBKDF2,SMB-NT>"
+    has_smb_hash() { /usr/bin/pwpolicy -u ${account} -gethashtypes 2>/dev/null | /usr/bin/grep -qx SMB-NT; }
     sum=$(/usr/bin/shasum -a 256 < ${passwordFile} | /usr/bin/cut -d' ' -f1)
     if [ "$(/usr/bin/id -u ${account} 2>/dev/null)" != ${toString uid} ]; then
       echo "warning: ${account} is not uid ${toString uid}; leaving its password alone" >&2
-    elif [ "$sum" != "$(/bin/cat /var/db/drive-password.sha256 2>/dev/null)" ]; then
-      if /usr/bin/dscl . -passwd /Users/${account} "$(/bin/cat ${passwordFile})" \
-        && /usr/bin/pwpolicy -u ${account} -sethashtypes SMB-NT on >/dev/null \
-        && /usr/bin/dscl . -passwd /Users/${account} "$(/bin/cat ${passwordFile})"; then
+    elif [ "$sum" != "$(/bin/cat /var/db/drive-password.sha256 2>/dev/null)" ] || ! has_smb_hash; then
+      if /usr/bin/dscl . -create /Users/${account} AuthenticationAuthority "$authority" \
+        && /usr/bin/dscl . -passwd /Users/${account} "$(/bin/cat ${passwordFile})" \
+        && has_smb_hash; then
         ( umask 077; echo "$sum" > /var/db/drive-password.sha256 )
         # nginx builds its password file at startup.
         /bin/launchctl kickstart -k system/org.nixos.dev.keone.drive-webdav 2>/dev/null || true
