@@ -214,7 +214,9 @@ in
     # neither `dscl -passwd` nor pwpolicy stores an SMB-NT hash, so smbd rejects every login.
     # Writing the authority with SMB-NT in its hash list makes the next password set store it.
     authority=";ShadowHash;HASHLIST:<SALTED-SHA512-PBKDF2,SRP-RFC5054-4096-SHA512-PBKDF2,SMB-NT>"
-    has_smb_hash() { /usr/bin/pwpolicy -u ${account} -gethashtypes 2>/dev/null | /usr/bin/grep -qx SMB-NT; }
+    # pwpolicy -gethashtypes reports SMB-NT even when the record has no authority and so no
+    # NT hash, so check the authority the hash is stored under instead.
+    has_smb_hash() { /usr/bin/dscl . -read /Users/${account} AuthenticationAuthority 2>/dev/null | /usr/bin/grep -q 'SMB-NT'; }
     sum=$(/usr/bin/shasum -a 256 < ${passwordFile} | /usr/bin/cut -d' ' -f1)
     if [ "$(/usr/bin/id -u ${account} 2>/dev/null)" != ${toString uid} ]; then
       echo "warning: ${account} is not uid ${toString uid}; leaving its password alone" >&2
