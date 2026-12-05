@@ -2,8 +2,16 @@
 {
   imports = [ ./pi ];
 
-  home.packages = [ pkgs.codex ];
-  nixpkgs.config.allowUnfreePackages = [ "claude-code" ];
+  home.packages = [
+    pkgs.codex
+    pkgs.grok-build
+  ];
+  nixpkgs.config.allowUnfreePackages = [
+    "claude-code"
+    "grok-build"
+  ];
+  # The store copy is read-only; updates come from nixpkgs.
+  home.sessionVariables.GROK_DISABLE_AUTOUPDATER = "1";
   programs.claude-code.enable = true;
   # Nix's system-only CA default omits macOS's built-in public roots.
   programs.claude-code.package =
