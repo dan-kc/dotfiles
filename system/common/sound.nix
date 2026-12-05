@@ -45,7 +45,9 @@
   };
 
   environment.systemPackages = with pkgs; [
+    alsa-utils
     pamixer
     pavucontrol
+    sox
   ];
 }
