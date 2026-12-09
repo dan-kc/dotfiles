@@ -42,6 +42,7 @@
     neovim
     ripgrep
     lazygit
+    inputs.fenix.packages.${pkgs.stdenv.hostPlatform.system}.stable.toolchain
   ];
 
   programs.atuin = {
