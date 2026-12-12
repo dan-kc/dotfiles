@@ -14,6 +14,12 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # OpenAI's release binaries; upstream's flake fails to build. Bump with `nix flake update codex`.
+    codex = {
+      url = "github:sadjow/codex-cli-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     neovim = {
       url = "github:dan-kc/neovim";
       inputs.nixpkgs.follows = "nixpkgs";

@@ -1,9 +1,9 @@
-{ pkgs, ... }:
+{ pkgs, inputs, ... }:
 {
   imports = [ ./pi ];
 
   home.packages = [
-    pkgs.codex
+    inputs.codex.packages.${pkgs.stdenv.hostPlatform.system}.default
     pkgs.grok-build
   ];
   nixpkgs.config.allowUnfreePackages = [
