@@ -2,6 +2,7 @@
 {
   imports = [
     ./app-services.nix
+    ./captain.nix
     ./drive.nix
   ];
 

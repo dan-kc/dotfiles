@@ -136,3 +136,31 @@ fileSystems."/mnt/drive" = {
 ```
 
 Put `/mnt/drive drive <password>` in `/etc/davfs2/secrets` (mode 600).
+
+## Captain commands
+
+The Captain runs privileged commands by name from `captain/commands.nix`, and
+nothing else. Each entry has a fixed program path and fixed arguments. Adding
+or changing an entry is a reviewed change to this flake that takes effect on
+the next rebuild.
+
+```sh
+captain-run example-uptime
+```
+
+`captain-run` runs `sudo -n` on a root-owned helper in the Nix store. Sudoers
+lets only the hidden `captain` user run that helper, with exactly one argument
+line per registry name. The helper appends `start` and `exit=N` lines to
+`/var/log/captain-run.log`. The Captain process must run as `captain`. Agents
+running as `daniel` get no new rights.
+
+Activation refuses a sudoers file that `visudo` rejects. If sudo stops working
+after activation, the drop-in file is removed. If sudo is still broken, remove
+the file through macOS authorization, which does not use sudo:
+
+```sh
+osascript -e 'do shell script "rm /etc/sudoers.d/10-nix-darwin-extra-config" with administrator privileges'
+```
+
+If that fails too, open Terminal in macOS Recovery and delete the file from
+the data volume.
