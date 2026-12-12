@@ -1,9 +1,24 @@
-{ pkgs, ... }:
+{
+  pkgs,
+  lib,
+  inputs,
+  ...
+}:
+let
+  codex = pkgs.codex.overrideAttrs {
+    version = (lib.importTOML "${inputs.codex}/codex-rs/Cargo.toml").workspace.package.version;
+    src = inputs.codex;
+    sourceRoot = "source/codex-rs";
+    buildCommit = inputs.codex.rev;
+    # Changes with each codex bump; the build prints the new one.
+    cargoHash = "sha256-VhI0Y14sF+WoMW8TF6tJe1/Km1qcJ0P582tU1Z3zsqs=";
+  };
+in
 {
   imports = [ ./pi ];
 
   home.packages = [
-    pkgs.codex
+    codex
     pkgs.grok-build
   ];
   nixpkgs.config.allowUnfreePackages = [

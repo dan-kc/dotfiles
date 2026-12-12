@@ -14,6 +14,12 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # Release tag; `home/agents` builds it with nixpkgs' recipe since upstream's flake is stale.
+    codex = {
+      url = "github:openai/codex/rust-v0.177.3";
+      flake = false;
+    };
+
     neovim = {
       url = "github:dan-kc/neovim";
       inputs.nixpkgs.follows = "nixpkgs";
