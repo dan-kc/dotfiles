@@ -14,10 +14,10 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # OpenAI's release binaries; upstream's flake fails to build. Bump with `nix flake update codex`.
+    # Release tag; `home/agents` builds it with nixpkgs' recipe since upstream's flake is stale.
     codex = {
-      url = "github:sadjow/codex-cli-nix";
-      inputs.nixpkgs.follows = "nixpkgs";
+      url = "github:openai/codex/rust-v0.177.3";
+      flake = false;
     };
 
     neovim = {
