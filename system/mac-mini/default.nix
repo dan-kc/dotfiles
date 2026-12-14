@@ -42,6 +42,10 @@
     (pkgs.callPackage ../../pkgs/agent-device { })
   ];
 
+  security.sudo.extraConfig = ''
+    daniel ALL = (root) NOPASSWD: /run/current-system/sw/bin/darwin-rebuild
+  '';
+
   services.tailscale.enable = true;
   launchd.daemons.tailscaled.serviceConfig.KeepAlive = true;
   # tailscaled manages this resolver and rejects symlinks outside /etc/resolver.
