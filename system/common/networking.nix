@@ -16,6 +16,7 @@
       networks = {
         "Redefined".pskRaw = "ext:COWORK_SPACE";
         "M-D-HOME".pskRaw = "ext:HOME";
+        "Catapult Guest".pskRaw = "ext:CATAPULT_GUEST";
         /*
           If you currently do not have internet access and you are trying to
           rebuild your config with no success due to being unable to reach
