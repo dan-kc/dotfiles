@@ -26,6 +26,11 @@
   ];
   powerManagement.powertop.enable = true;
   networking.hostName = "plank";
+  zramSwap = {
+    enable = true;
+    algorithm = "zstd";
+    memoryPercent = 25;
+  };
 
   boot = {
     # Linux 6.18 ACPI regression: this driver also binds alongside button

@@ -8,28 +8,46 @@
   :initial '{"status":"Checking Tailscale","devices":[],"count":0}'
   "@statusData@ tailscale")
 
+(defpoll mem :interval "3s"
+  :initial '{"ram":0,"ram_text":"…","swap":0,"swap_text":"…","pressure_text":"…"}'
+  "@statusData@ memory")
+
+(defwidget meter [title detail level tone]
+  (box :orientation "v" :space-evenly false :spacing 7
+    (box :space-evenly false
+      (label :class "metric" :text title :xalign 0 :hexpand true)
+      (label :class "reading" :text detail))
+    (progress :class tone :value level)))
+
 (defwindow status
   :monitor 0
-  :geometry (geometry :width "520px" :height "620px" :anchor "center")
+  :geometry (geometry :width "490px" :anchor "center")
   :stacking "overlay"
   :exclusive false
   :focusable "ondemand"
   :namespace "status"
-  (box :class "status-panel" :orientation "v" :space-evenly false :spacing 20
-    (box :space-evenly false
-      (label :class "title" :text "Status" :xalign 0 :hexpand true)
-      (button :class "close" :tooltip "Close status"
+  (box :class "status-panel" :orientation "v" :space-evenly false :spacing 12
+    (box :class "header" :space-evenly false :spacing 18
+      (label :class "clock" :text {formattime(EWW_TIME, "%H:%M")})
+      (box :orientation "v" :hexpand true :valign "center"
+        (label :class "weekday" :xalign 0 :text {formattime(EWW_TIME, "%A")})
+        (label :class "detail" :xalign 0 :text {formattime(EWW_TIME, "%-d %B %Y")}))
+      (button :class "close" :valign "center" :tooltip "Close status"
         :onclick "@eww@ --config @configDir@ close status" "×"))
-    (box :class "card battery" :orientation "v" :space-evenly false :spacing 10
+    (box :class "card" :orientation "v" :space-evenly false :spacing 14
+      (meter :title "Battery" :level {battery.percent}
+        :detail {battery.available ? "${battery.status}   ${battery.percent}%" : battery.status}
+        :tone {battery.percent <= 20 ? "low" : "charged"})
+      (meter :title "Memory" :level {mem.ram} :detail {mem.ram_text}
+        :tone {mem.ram >= 90 ? "low" : "ram"})
+      (meter :title "Swap" :level {mem.swap} :detail {mem.swap_text}
+        :tone {mem.swap >= 50 ? "low" : "swap"})
       (box :space-evenly false
-        (label :class "caption" :text "BATTERY" :xalign 0 :hexpand true)
-        (label :class "percentage" :text {battery.available ? "${battery.percent}%" : "—"}))
-      (progress :class {battery.percent <= 20 ? "low" : "charged"}
-        :visible {battery.available} :value {battery.percent})
-      (label :class "detail" :text {battery.status} :xalign 0))
+        (label :class "detail" :xalign 0 :hexpand true :text "Memory pressure · 10s")
+        (label :class "detail" :text {mem.pressure_text})))
     (box :class "card audio" :orientation "v" :space-evenly false :spacing 10
       (box :space-evenly false
-        (label :class "caption" :text "AUDIO" :xalign 0 :hexpand true)
+        (label :class "caption" :text "Output volume" :xalign 0 :hexpand true)
         (label :class "detail"
           :text {audio.available ? (audio.muted ? "Muted" : "${audio.percent}%") : "No output"}))
       (scale :orientation "h" :min 0 :max 100 :round-digits 0
@@ -38,11 +56,11 @@
         :onchange "@statusData@ set-volume {}"))
     (box :class "card tailscale" :orientation "v" :space-evenly false :spacing 10
       (box :space-evenly false
-        (label :class "caption" :text "TAILSCALE" :xalign 0 :hexpand true)
-        (label :class "detail" :visible {tailscale.status != "Connected"}
+        (label :class "caption" :text "Tailscale" :xalign 0 :hexpand true)
+        (label :class "detail"
           :text {tailscale.status}))
-      (scroll :height 140 :hscroll false :vscroll true
-        (box :orientation "v" :space-evenly false :spacing 14
+      (scroll :height 112 :hscroll false :vscroll true
+        (box :orientation "v" :space-evenly false :spacing 10
           (label :class "detail" :visible {tailscale.count == 0}
             :text {tailscale.status == "Connected" ? "No devices to show" : "Connect to Tailscale to see devices"}
             :xalign 0)
@@ -52,9 +70,9 @@
                 :text "●" :valign "start")
               (box :orientation "v" :space-evenly false :spacing 4
                 (label :class "device-name" :text {device.name} :xalign 0
-                  :wrap true :limit-width 42)
+                  :wrap true :limit-width 40)
                 (label :class "device-ips" :text {device.ips} :xalign 0
-                  :wrap true :limit-width 42)))))))
+                  :wrap true :limit-width 40)))))))
     (button :class "logout" :halign "end" :tooltip "Log out of the Niri session"
       :onclick "@eww@ --config @configDir@ close status; @niri@ msg action quit"
       "Log out"))
@@ -62,10 +80,28 @@
 
 (defwindow battery-alert
   :monitor 0
-  :geometry (geometry :x "6px" :y "6px" :anchor "top left")
-  :stacking "overlay"
-  :exclusive false
-  :focusable false
+  :geometry (geometry :x "16px" :y "16px" :anchor "bottom left")
+  :stacking "overlay" :exclusive false :focusable false
   :namespace "battery-alert"
   (eventbox :onrightclick "@eww@ --config @configDir@ close battery-alert"
-    (label :class "alert" :text "${battery.percent}%")))
+    :onclick "@eww@ --config @configDir@ open status"
+    :tooltip "Open status · Right-click to dismiss"
+    (box :class "alert battery-alert" :space-evenly false :spacing 14
+      (label :class "charge" :text "${battery.percent}%")
+      (box :orientation "v"
+        (label :class "metric" :xalign 0 :text "Low battery")
+        (label :class "detail" :xalign 0 :text "Connect power")))))
+
+(defwindow memory-alert
+  :monitor 0
+  :geometry (geometry :x "16px" :y "16px" :anchor "bottom right")
+  :stacking "overlay" :exclusive false :focusable false
+  :namespace "memory-alert"
+  (eventbox :onrightclick "@eww@ --config @configDir@ close memory-alert"
+    :onclick "@eww@ --config @configDir@ open status"
+    :tooltip "Open status · Right-click to dismiss"
+    (box :class "alert memory-alert" :orientation "v" :space-evenly false :spacing 9
+      (meter :title "RAM" :level {mem.ram} :detail {mem.ram_text}
+        :tone {mem.ram >= 90 ? "low" : "ram"})
+      (label :class "detail" :xalign 0 :text "Swap   ${mem.swap_text}")
+      (label :class "detail" :xalign 0 :text "10s    ${mem.pressure_text}"))))

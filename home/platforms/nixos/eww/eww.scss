@@ -1,58 +1,44 @@
 * { all: unset; font-size: 14px; }
 window { background: transparent; color: $text; }
-.status-panel {
+.status-panel, .alert {
   background: $background;
   border: 1px solid $border;
-  border-radius: 24px;
-  padding: 26px;
+  border-radius: 20px;
+  padding: 18px;
 }
-.title { font-size: 24px; font-weight: bold; }
-.close {
-  color: $muted;
-  font-size: 24px;
-  border-radius: 10px;
-  padding: 0 8px;
-}
-.close:hover, .close:focus { background: $surface; color: $text; }
-.card { background: $surface; border-radius: 16px; padding: 20px; }
-.caption { color: $muted; font-size: 12px; letter-spacing: 2px; }
-.percentage { font-size: 24px; font-weight: bold; }
-.detail { color: $muted; font-size: 12px; }
-.device-name { font-weight: bold; }
-.device-status { font-size: 12px; }
-.device-status.online { color: $green; }
-.device-status.offline { color: $red; }
-.device-ips { color: $muted; font-size: 12px; }
-.logout {
-  color: $red;
-  border: 1px solid $border;
-  border-radius: 10px;
-  padding: 10px 16px;
-}
-.logout:hover, .logout:focus { background: $surface; border-color: $red; }
+.header { padding: 0 6px 4px; }
+.clock { font-size: 42px; font-weight: bold; letter-spacing: -2px; color: $accent; }
+.weekday, .metric, .caption, .device-name { font-weight: bold; }
+.weekday { font-size: 16px; }
+.close, .logout { color: $muted; border-radius: 9px; padding: 6px 10px; }
+.close { font-size: 20px; }
+.close:hover, .close:focus, .logout:hover, .logout:focus { background: $surface; color: $red; }
+.card { background: $surface; border-radius: 13px; padding: 15px 18px; }
+.detail, .device-ips { font-size: 12px; color: mix($text, $muted, 45%); }
+.reading { font-size: 13px; }
+.device-status { font-size: 11px; }
+.online { color: $green; }
+.offline { color: $muted; }
 progressbar trough, scale trough {
-  background: $border;
+  background: mix($border, $surface, 55%);
   border-radius: 8px;
-  min-height: 8px;
+  min-height: 6px;
 }
-progressbar progress, scale highlight { border-radius: 8px; min-height: 8px; }
-progressbar.charged progress { background: $green; }
-progressbar.low progress { background: $red; }
-scale { padding: 8px 0; }
-scale highlight { background: $accent; }
+progressbar progress, scale highlight { border-radius: 8px; min-height: 6px; }
+.charged progress { background: $green; }
+.ram progress, scale highlight { background: $accent; }
+.swap progress { background: mix($accent, $red, 45%); }
+.low progress { background: $red; }
+scale { padding: 6px 0; }
 scale slider {
   background: $text;
   border-radius: 50%;
-  min-width: 18px;
-  min-height: 18px;
+  min-width: 16px;
+  min-height: 16px;
   margin: -5px 0;
 }
 scale:disabled { opacity: 0.4; }
-.alert {
-  background: $background;
-  border: 1px solid $red;
-  border-radius: 10px;
-  padding: 4px 10px;
-  color: $red;
-  font-weight: bold;
-}
+.alert { border-radius: 14px; padding: 14px 18px; }
+.battery-alert { border-left: 4px solid $red; }
+.charge { color: $red; font-weight: bold; font-size: 26px; }
+.memory-alert { min-width: 270px; border-left: 4px solid $accent; }

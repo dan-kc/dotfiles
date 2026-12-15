@@ -12,6 +12,8 @@ let
       pkgs.python3
       pkgs.wireplumber
       pkgs.tailscale
+      pkgs.eww
+      pkgs.libnotify
     ];
     text = ''
       exec python3 ${./eww/status.py} "$@"
@@ -25,6 +27,19 @@ let
   };
 in
 {
+  systemd.user.services.memory-watch = {
+    Unit = {
+      Description = "Desktop memory and swap warnings";
+      PartOf = [ "graphical-session.target" ];
+    };
+    Service = {
+      ExecStart = "${statusData}/bin/status-data watch";
+      Restart = "on-failure";
+      RestartSec = 10;
+    };
+    Install.WantedBy = [ "graphical-session.target" ];
+  };
+
   # Keep the old command working for scripts that used the notification toggle.
   home.packages = [
     pkgs.eww

@@ -512,7 +512,7 @@ in
 
           Super+Alt+L { spawn "swaylock"; }
 
-          Mod+U repeat=false hotkey-overlay-title="Toggle status widgets" { spawn "status-toggle"; }
+          Mod+U repeat=false hotkey-overlay-title="Time, battery and memory" { spawn "status-toggle"; }
 
           Mod+H repeat=false hotkey-overlay-title="Search Vivaldi history" { spawn "vivaldi-history"; }
           Mod+Alt+B repeat=false hotkey-overlay-title="Switch Neovim window" { spawn "nvim-tabs"; }
