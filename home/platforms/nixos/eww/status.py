@@ -1,12 +1,17 @@
 """Data for the Eww status panel; stdout is one JSON value per poll."""
 
+from collections import Counter
 import json
 import math
+import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import time
+
+PAGE_KIB = os.sysconf("SC_PAGE_SIZE") // 1024
 
 
 def battery(root=Path("/sys/class/power_supply")):
@@ -54,6 +59,81 @@ def memory(root=Path("/proc")):
         "pressure": pressure,
         "pressure_text": f"{pressure:.1f}% stalls" if pressure is not None else "PSI unavailable",
     }
+
+
+def cpu_times(root):
+    # Linux guest ticks are already counted in user/nice. I/O wait is idle.
+    with (root / "stat").open() as stream:
+        fields = list(map(int, stream.readline().split()[1:9]))
+    return sum(fields), fields[3] + fields[4]
+
+
+def processes(root):
+    for path in root.glob("[0-9]*"):
+        try:
+            # The name in parentheses may itself contain spaces and ')'.
+            prefix, fields = (path / "stat").read_text(errors="replace").rsplit(")", 1)
+            fields = fields.split()  # Starts at field 3 (state).
+            ticks = int(fields[11]) + int(fields[12])
+            rss = int(fields[21]) * PAGE_KIB
+            if not rss:
+                continue
+            key = (path.name, fields[19])  # PID and start time protect against PID reuse.
+            name = prefix.split("(", 1)[1]
+            try:
+                name = (path / "exe").readlink().name.removesuffix(" (deleted)")
+            except OSError:
+                pass
+            name = name.lstrip(".").removesuffix("-wrapped").removesuffix("-bin")
+            name = {"vivaldi": "Vivaldi", "ghostty": "Ghostty", "firefox": "Firefox",
+                    "codex": "Codex", "niri": "Niri", "eww": "Eww"}.get(name, name)
+            yield key, name, ticks, rss, path
+        except (OSError, IndexError, ValueError):
+            continue  # The process may have exited during the scan.
+
+
+def footprint(path, rss):
+    # Split shared pages among their users, especially for multi-process browsers.
+    try:
+        with (path / "smaps_rollup").open() as stream:
+            for line in stream:
+                if line.startswith("Pss:"):
+                    return int(line.split()[1])
+    except (OSError, ValueError):
+        pass
+    return rss  # Other users' detailed mappings are usually private.
+
+
+def ranked(totals, display):
+    return [{"name": name, "value": display(value)}
+            for name, value in totals.most_common(5) if value > 0]
+
+
+def performance(root=Path("/proc")):
+    previous = {key: ticks for key, _, ticks, _, _ in processes(root)}
+    total, idle = cpu_times(root)
+    time.sleep(0.7)
+    while True:
+        current = list(processes(root))
+        end, resting = cpu_times(root)
+        elapsed = max(1, end - total)
+        busy = min(100, max(0, 100 * (1 - (resting - idle) / elapsed)))
+        cpu, ram = Counter(), Counter()
+        for key, name, ticks, rss, path in current:
+            cpu[name] += max(0, ticks - previous.get(key, ticks))
+            ram[name] += footprint(path, rss)
+        previous = {key: ticks for key, _, ticks, _, _ in current}
+        total, idle = end, resting
+        disk = shutil.disk_usage("/")
+        yield {
+            "ready": True,
+            "cpu": round(busy, 1),
+            "cpu_apps": ranked(cpu, lambda n: f"{100*n/elapsed:.1f}%" if 100*n/elapsed >= 0.05 else "<0.1%"),
+            "ram_apps": ranked(ram, lambda n: f"{n/1048576:.2f} GiB" if n >= 1048576 else f"{n/1024:.0f} MiB"),
+            "disk": round(100 * disk.used / (disk.used + disk.free)),
+            "free": f"{disk.free / 2**30:.0f} GiB free",
+        }
+        time.sleep(3)
 
 
 class MemoryAlerts:
@@ -224,6 +304,9 @@ if __name__ == "__main__":
             print(json.dumps(battery()))
         elif sys.argv[1:] == ["memory"]:
             print(json.dumps(memory()))
+        elif sys.argv[1:] == ["performance"]:
+            for sample in performance():
+                print(json.dumps(sample), flush=True)
         elif sys.argv[1:] == ["watch"]:
             watch()
         elif sys.argv[1:] == ["volume"]:
@@ -233,6 +316,6 @@ if __name__ == "__main__":
         elif len(sys.argv) == 3 and sys.argv[1] == "set-volume":
             set_volume(sys.argv[2])
         else:
-            sys.exit("Usage: status-data battery|memory|watch|volume|tailscale|set-volume PERCENT")
+            sys.exit("Usage: status-data battery|memory|performance|watch|volume|tailscale|set-volume PERCENT")
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         sys.exit(str(error))

@@ -42,3 +42,15 @@ scale:disabled { opacity: 0.4; }
 .battery-alert { border-left: 4px solid $red; }
 .charge { color: $red; font-weight: bold; font-size: 26px; }
 .memory-alert { min-width: 270px; border-left: 4px solid $accent; }
+
+.status-panel { padding: 24px; }
+.status-panel .detail, .status-panel .reading { font-size: 13px; }
+.heading { font-size: 19px; font-weight: bold; }
+.total { font-size: 34px; font-weight: bold; letter-spacing: -1px; }
+.total.cpu { color: $green; }
+.total.ram { color: $accent; }
+.cpu progress { background: $green; }
+.overview progressbar trough, .overview progressbar progress { min-height: 9px; }
+.ranks { min-height: 148px; padding-top: 4px; }
+.app, .usage { font-size: 15px; }
+.usage { font-weight: bold; }

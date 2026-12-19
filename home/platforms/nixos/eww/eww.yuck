@@ -12,6 +12,27 @@
   :initial '{"ram":0,"ram_text":"…","swap":0,"swap_text":"…","pressure_text":"…"}'
   "@statusData@ memory")
 
+(deflisten perf
+  :initial '{"ready":false,"cpu":0,"cpu_apps":[],"ram_apps":[],"disk":0,"free":"…"}'
+  "@statusData@ performance")
+
+(defwidget overview [title tone level number summary apps hint empty]
+  (box :class "card overview" :orientation "v" :space-evenly false :spacing 12
+    (box :space-evenly false :spacing 8
+      (box :orientation "v" :hexpand true :valign "center" :spacing 4
+        (label :class "heading" :text title :xalign 0)
+        (label :class "detail" :text summary :xalign 0))
+      (label :class "total ${tone}" :text number))
+    (progress :class {level >= 90 ? "low" : tone} :value level)
+    (box :class "ranks" :orientation "v" :space-evenly false :spacing 9
+      :tooltip hint
+      (label :class "detail" :xalign 0 :text empty :visible {arraylength(apps) == 0})
+      (for app in apps
+        (box :space-evenly false :spacing 10
+          (label :class "app" :text {app.name} :tooltip {app.name}
+            :limit-width 23 :xalign 0 :hexpand true)
+          (label :class "usage" :text {app.value}))))))
+
 (defwidget meter [title detail level tone]
   (box :orientation "v" :space-evenly false :spacing 7
     (box :space-evenly false
@@ -21,7 +42,7 @@
 
 (defwindow status
   :monitor 0
-  :geometry (geometry :width "490px" :anchor "center")
+  :geometry (geometry :width "860px" :anchor "center")
   :stacking "overlay"
   :exclusive false
   :focusable "ondemand"
@@ -34,48 +55,61 @@
         (label :class "detail" :xalign 0 :text {formattime(EWW_TIME, "%-d %B %Y")}))
       (button :class "close" :valign "center" :tooltip "Close status"
         :onclick "@eww@ --config @configDir@ close status" "×"))
-    (box :class "card" :orientation "v" :space-evenly false :spacing 14
-      (meter :title "Battery" :level {battery.percent}
-        :detail {battery.available ? "${battery.status}   ${battery.percent}%" : battery.status}
-        :tone {battery.percent <= 20 ? "low" : "charged"})
-      (meter :title "Memory" :level {mem.ram} :detail {mem.ram_text}
-        :tone {mem.ram >= 90 ? "low" : "ram"})
-      (meter :title "Swap" :level {mem.swap} :detail {mem.swap_text}
-        :tone {mem.swap >= 50 ? "low" : "swap"})
-      (box :space-evenly false
-        (label :class "detail" :xalign 0 :hexpand true :text "Memory pressure · 10s")
-        (label :class "detail" :text {mem.pressure_text})))
-    (box :class "card audio" :orientation "v" :space-evenly false :spacing 10
-      (box :space-evenly false
-        (label :class "caption" :text "Output volume" :xalign 0 :hexpand true)
-        (label :class "detail"
-          :text {audio.available ? (audio.muted ? "Muted" : "${audio.percent}%") : "No output"}))
-      (scale :orientation "h" :min 0 :max 100 :round-digits 0
-        :value {audio.percent} :active {audio.available}
-        :tooltip "Output volume · 0–100%"
-        :onchange "@statusData@ set-volume {}"))
-    (box :class "card tailscale" :orientation "v" :space-evenly false :spacing 10
-      (box :space-evenly false
-        (label :class "caption" :text "Tailscale" :xalign 0 :hexpand true)
-        (label :class "detail"
-          :text {tailscale.status}))
-      (scroll :height 112 :hscroll false :vscroll true
-        (box :orientation "v" :space-evenly false :spacing 10
-          (label :class "detail" :visible {tailscale.count == 0}
-            :text {tailscale.status == "Connected" ? "No devices to show" : "Connect to Tailscale to see devices"}
-            :xalign 0)
-          (for device in {tailscale.devices}
-            (box :class "device" :space-evenly false :spacing 10
-              (label :class {device.online ? "device-status online" : "device-status offline"}
-                :text "●" :valign "start")
-              (box :orientation "v" :space-evenly false :spacing 4
-                (label :class "device-name" :text {device.name} :xalign 0
-                  :wrap true :limit-width 40)
-                (label :class "device-ips" :text {device.ips} :xalign 0
-                  :wrap true :limit-width 40)))))))
-    (button :class "logout" :halign "end" :tooltip "Log out of the Niri session"
-      :onclick "@eww@ --config @configDir@ close status; @niri@ msg action quit"
-      "Log out"))
+    (box :spacing 14 :space-evenly true
+      (overview :title "CPU" :tone "cpu" :level {perf.cpu}
+        :number {!perf.ready ? "…" : "${perf.cpu}%"}
+        :summary "Across all cores" :apps {perf.cpu_apps}
+        :hint "Share of total CPU capacity, grouped by program"
+        :empty {!perf.ready ? "Measuring activity…" : "No active programs"})
+      (overview :title "Memory" :tone "ram" :level {mem.ram}
+        :number "${round(mem.ram, 0)}%" :summary {mem.ram_text}
+        :apps {perf.ram_apps} :empty "Measuring memory…"
+        :hint "Estimated RAM per program, dividing shared memory where available"))
+    (box :spacing 14 :space-evenly true
+      (box :class "card" :orientation "v" :space-evenly false :spacing 14
+        (meter :title "Battery" :level {battery.percent}
+          :detail {battery.available ? "${battery.status}   ${battery.percent}%" : battery.status}
+          :tone {battery.percent <= 20 ? "low" : "charged"})
+        (box :class "audio" :orientation "v" :space-evenly false :spacing 10
+          (box :space-evenly false
+            (label :class "caption" :text "Output volume" :xalign 0 :hexpand true)
+            (label :class "detail"
+              :text {audio.available ? (audio.muted ? "Muted" : "${audio.percent}%") : "No output"}))
+          (scale :orientation "h" :min 0 :max 100 :round-digits 0
+            :value {audio.percent} :active {audio.available}
+            :tooltip "Output volume · 0–100%"
+            :onchange "@statusData@ set-volume {}"))
+        (meter :title "Storage" :level {perf.disk}
+          :detail {perf.free} :tone {perf.disk >= 90 ? "low" : "ram"})
+        (meter :title "Swap" :level {mem.swap} :detail {mem.swap_text}
+          :tone {mem.swap >= 50 ? "low" : "swap"})
+        (box :space-evenly false
+          (label :class "detail" :xalign 0 :hexpand true :text "Memory pressure · 10s")
+          (label :class "detail" :text {mem.pressure_text})))
+      (box :class "card tailscale" :orientation "v" :space-evenly false :spacing 10
+        (box :space-evenly false
+          (label :class "caption" :text "Tailscale" :xalign 0 :hexpand true)
+          (label :class "detail"
+            :text {tailscale.status}))
+        (scroll :height 196 :hscroll false :vscroll true
+          (box :orientation "v" :space-evenly false :spacing 10
+            (label :class "detail" :visible {tailscale.count == 0}
+              :text {tailscale.status == "Connected" ? "No devices to show" : "Connect to Tailscale to see devices"}
+              :xalign 0)
+            (for device in {tailscale.devices}
+              (box :class "device" :space-evenly false :spacing 10
+                (label :class {device.online ? "device-status online" : "device-status offline"}
+                  :text "●" :valign "start")
+                (box :orientation "v" :space-evenly false :spacing 4
+                  (label :class "device-name" :text {device.name} :xalign 0
+                    :wrap true :limit-width 36)
+                  (label :class "device-ips" :text {device.ips} :xalign 0
+                    :wrap true :limit-width 36))))))))
+    (box :space-evenly false :class "footer"
+      (label :class "detail" :hexpand true :xalign 0 :text "Top 5 programs per metric · Updates every 3s")
+      (button :class "logout" :halign "end" :tooltip "Log out of the Niri session"
+        :onclick "@eww@ --config @configDir@ close status; @niri@ msg action quit"
+        "Log out")))
 )
 
 (defwindow battery-alert
