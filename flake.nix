@@ -26,7 +26,7 @@
     };
 
     lgtm = {
-      url = "path:/Users/danielcox/projects/lgtm";
+      url = "path:/Users/daniel/projects/lgtm";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
