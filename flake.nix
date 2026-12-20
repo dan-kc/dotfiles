@@ -9,6 +9,12 @@
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
     sops-nix.url = "github:Mic92/sops-nix";
 
+    helm = {
+      url = "git+ssh://git@github.com/dan-kc/helm.git";
+      flake = false;
+    };
+
+
     fenix = {
       url = "github:nix-community/fenix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -118,6 +124,7 @@
       };
 
       darwinConfigurations.mac-mini = nix-darwin.lib.darwinSystem {
+        specialArgs.helmSource = inputs.helm;
         modules = [
           inputs.sops-nix.darwinModules.sops
           ./system/mac-mini

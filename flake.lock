@@ -222,6 +222,22 @@
         "type": "github"
       }
     },
+    "helm": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797786942,
+        "narHash": "sha256-JSq/rMSeInz33DxPA10CzvAoVafFk4Qk300aZ/2/FBo=",
+        "ref": "refs/heads/main",
+        "rev": "3e45e06a35c33f56e46cf709238b84d0989b3057",
+        "revCount": 221,
+        "type": "git",
+        "url": "ssh://git@github.com/dan-kc/helm.git"
+      },
+      "original": {
+        "type": "git",
+        "url": "ssh://git@github.com/dan-kc/helm.git"
+      }
+    },
     "home-manager": {
       "inputs": {
         "nixpkgs": [
@@ -480,6 +496,7 @@
       "inputs": {
         "codex": "codex",
         "fenix": "fenix",
+        "helm": "helm",
         "home-manager": "home-manager",
         "lgtm": "lgtm",
         "neovim": "neovim",

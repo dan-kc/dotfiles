@@ -40,6 +40,47 @@ With FileVault on, a cold boot stops at disk unlock. On Apple silicon with
 macOS 26 or later, use LAN SSH to unlock the disk. The Tailscale daemon and
 Screen Sharing start after macOS boots.
 
+## Helm signed sudo
+
+Use a trusted checkout with SSH access to the private Helm input. Retire
+agent access to Daniel's login before enrolling a signer. Use separate
+checkouts and provider accounts under `helmagent`. Keep Daniel's home,
+credentials, SSH agent and signing device out of reach.
+
+For phone approval, copy the Base64 line from Helm on iOS under Settings →
+Sudo → Show public key. From the dotfiles root as Daniel, append it and
+verify every line against its device before switching.
+
+```sh
+printf '%s\n' "$(pbpaste)" >> system/mac-mini/helm-sudo.keys
+cat system/mac-mini/helm-sudo.keys
+sudo darwin-rebuild switch --flake .#mac-mini
+sudo passwd helmagent
+id helmagent
+```
+
+Set the password once. Confirm the account is outside `admin`. Log in to
+the Mac desktop as `helmagent` to start Helm on `127.0.0.1:4781`. In that
+login, sign in to the providers you use and pair clients through a private
+tunnel using the token from `/usr/local/helm-sudo/helm token`. The existing
+service on 4780 and its tunnel are unchanged.
+
+For optional TUI approval, run this once as Daniel after the first switch.
+The generator creates `/var/db/helm-sudo/approver/signing.pk8` privately
+and prints only its public key. Never reuse a key from a shared login.
+
+```sh
+(umask 077; /usr/local/helm-sudo/helm-sudo-key) >> system/mac-mini/helm-sudo.keys
+sudo darwin-rebuild switch --flake .#mac-mini
+/usr/local/helm-sudo/helm-tui --server http://127.0.0.1:4781
+```
+
+Remove a public line and switch to revoke it. An empty file keeps the broker
+idle. Before routing traffic, confirm `command -v sudo` inside an agent prints
+`/usr/local/helm-sudo/agent/sudo` and that the agent cannot read the private
+key. Try `sudo /usr/bin/id -u` with denial, timeout, disconnect and approval.
+Only approval should return `0`.
+
 ## Shared drive
 
 The Mac mini hosts a 40 GiB drive for every device on the tailnet. Tailscale

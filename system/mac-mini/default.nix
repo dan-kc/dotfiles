@@ -4,6 +4,7 @@
     ./app-services.nix
     ./captain.nix
     ./drive.nix
+    ./helm-sudo.nix
   ];
 
   nixpkgs.hostPlatform = "aarch64-darwin";
