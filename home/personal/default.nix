@@ -6,6 +6,7 @@
 {
   imports = [
     ../agents
+    ../base/mind-map.nix
   ];
 
   nixpkgs.overlays = [

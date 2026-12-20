@@ -128,6 +128,7 @@
               ./home/agents
               ./home/agents/shared.nix
               ./home/base/terminal.nix
+              ./home/base/mind-map.nix
               ./home/base/skills.nix
               ./home/base/open-code-review
               ./home/base/antigravity-cli.nix
