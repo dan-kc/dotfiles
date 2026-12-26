@@ -18,7 +18,7 @@ Before deleting anything, check nothing has it open (`lsof +D <dir>`) and that n
 3. **Build output in `~/projects`**: `target`, `node_modules`, `build`, `.build`, `DerivedData`. Delete for projects not in use; keep the ones actively worked on and report their sizes.
 4. **Nix**: `nix-collect-garbage --delete-older-than 14d`.
 5. **Package caches**: `~/.npm/_cacache`, `~/Library/Caches/{Homebrew,pip,node-gyp,CocoaPods}`, `pnpm store prune`. Leave `~/.cargo`, `~/.rustup` and `org.swift.swiftpm` unless huge.
-6. **Xcode**: `xcrun simctl delete unavailable`; `~/Library/Developer/Xcode/DerivedData`. Report but keep `iOS DeviceSupport` (needed for on-device debugging) and `Archives`.
+6. **Xcode**: `xcrun simctl delete unavailable`; `sim-claim -- xcrun simctl --set testing delete all` (test clones, which should not exist); `~/Library/Developer/Xcode/DerivedData`. Report but keep `iOS DeviceSupport` (needed for on-device debugging) and `Archives`.
 7. **Uninstalled-app leftovers**: big dirs in `~/Library/{Caches,Application Support,Containers}` whose app isn't in `/Applications`, `~/Applications` or `mdfind kMDItemCFBundleIdentifier`. Delete caches; report app data (may hold user data) unless the user said otherwise.
 
 Find anything else big with `du -sh ~/* ~/.[!.]* ~/Library/* | sort -h | tail`.

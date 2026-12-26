@@ -1,30 +1,38 @@
 usage() {
-    echo "Usage: sim-claim [--device UDID] [--timeout SECONDS] -- command [args...]"
-    echo "       sim-claim --open BOUND_AGENT_DEVICE BUNDLE_ID [open args...]"
-    echo "Wait first-come-first-served for the shared simulator."
-    echo "With --, run command while holding it (it sees SIM_CLAIM_UDID), then release."
-    echo "With --open, open the app through an agent's bound command and keep the session."
-    echo "Exit 75: still queued when the timeout ran out; re-run the same command to keep your place."
+    cat <<'USAGE'
+Usage: sim-claim [--timeout SECONDS] --test XCODEBUILD_COMMAND [args...]
+       sim-claim [--timeout SECONDS] --open BOUND_AGENT_DEVICE BUNDLE_ID [open args...]
+       sim-claim [--timeout SECONDS] -- COMMAND [args...]
+Wait first-come-first-served for this Mac's one simulator, then:
+  --test  run tests that are already built on it, without clones, and release it.
+  --open  open the app through an agent's bound command and keep the simulator.
+  --      run any other command, which sees SIM_CLAIM_UDID, and release it.
+Exit 75: still queued when the timeout ran out. Re-run --open to keep its place.
+USAGE
 }
 
-udid="${SIM_CLAIM_DEVICE:-4469D43E-D1C0-4E0B-9CAC-8684C5522DAF}"
+mode=""
 timeout_s=""
 bound=""
-while [[ $# -gt 0 ]]; do
+while [[ -z "$mode" && $# -gt 0 ]]; do
     case "$1" in
-        --device) udid="$2"; shift 2 ;;
         --timeout) timeout_s="$2"; shift 2 ;;
-        --open) bound="$2"; shift 2; break ;;
+        --test) mode="test"; shift ;;
+        --open) mode=open; bound="$2"; shift 2 ;;
+        --) mode=run; shift ;;
         --help|-h) usage; exit 0 ;;
-        --) shift; break ;;
-        *) break ;;
+        *) usage >&2; exit 2 ;;
     esac
 done
-if [[ $# -eq 0 ]]; then usage >&2; exit 2; fi
+if [[ -z "$mode" || $# -eq 0 ]]; then usage >&2; exit 2; fi
 # Agents' shell calls time out at 10 minutes, so they re-run within that budget.
 if [[ -z "$timeout_s" ]]; then
-    if [[ -n "$bound" ]]; then timeout_s=540; else timeout_s=3600; fi
+    if [[ "$mode" == open ]]; then timeout_s=540; else timeout_s=3600; fi
 fi
+
+# Nix shells point this at an SDK without simctl.
+DEVELOPER_DIR="$(/usr/bin/env -u DEVELOPER_DIR /usr/bin/xcode-select -p)"
+export DEVELOPER_DIR
 
 # Join T3's daemon so agents and scripts share one claim table; waits across daemons fail instantly.
 t3_state="$HOME/.t3/userdata/device/agent-device"
@@ -42,147 +50,202 @@ if [[ -z "$version" && -d "$HOME/.t3/tools/agent-device" ]]; then
     version="$(find "$HOME/.t3/tools/agent-device" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; 2>/dev/null | sort -V | tail -1)"
 fi
 cli="$HOME/.t3/tools/agent-device/$version/node_modules/agent-device/bin/agent-device.mjs"
-if [[ -z "$bound" && ( -z "$version" || ! -f "$cli" ) ]]; then
-    if ! command -v agent-device >/dev/null; then
+if [[ -z "$version" || ! -f "$cli" ]]; then
+    if [[ "$mode" != open ]] && ! command -v agent-device >/dev/null; then
         echo "sim-claim: install agent-device on PATH or open T3 to install it." >&2
         exit 1
     fi
     cli=""
     state_dir="$t3_state"
 fi
-mkdir -p "$state_dir"
+queue="$state_root/queue/$udid"
+mkdir -p "$state_dir" "$queue"
 
+# A daemon started here must not inherit the lock.
 ad() {
-    if [[ -n "$cli" ]]; then
-        AGENT_DEVICE_STATE_DIR="$state_dir" AGENT_DEVICE_NO_UPDATE_NOTIFIER=1 node "$cli" "$@"
-    else
-        AGENT_DEVICE_STATE_DIR="$state_dir" AGENT_DEVICE_NO_UPDATE_NOTIFIER=1 agent-device "$@"
-    fi
+    local command=(agent-device)
+    if [[ -n "$cli" ]]; then command=(node "$cli"); fi
+    AGENT_DEVICE_STATE_DIR="$state_dir" AGENT_DEVICE_NO_UPDATE_NOTIFIER=1 "${command[@]}" "$@" </dev/null 9>&-
 }
 
-# Queue: one ticket file per waiter, ordered by the enqueue time it holds.
-# Waiters refresh their ticket's mtime; a ticket left alone for the grace period is dropped,
-# which also lets an agent whose shell call timed out re-run and keep its place.
-queue="$state_root/queue/$udid"
+# Queue: one ticket file per waiter, ordered by the enqueue time it holds. Waiters touch their ticket
+# on every look, so a stale one has no waiter. Agents re-run within the grace period to keep their place.
 grace_s=180
-mkdir -p "$queue"
-if [[ -n "$bound" ]]; then
-    ticket_name="$(basename "$(dirname "$bound")")"
+if [[ "$mode" == open ]]; then
+    session="$(basename "$(dirname "$bound")")"
 else
-    ticket_name="sim-claim-$(basename "$PWD")-$$"
+    project="$(basename "$PWD")"
+    session="sim-claim-${project//[^A-Za-z0-9._-]/-}-$$"
 fi
-ticket="$queue/$ticket_name"
+ticket="$queue/$session"
 enqueue() {
     date +%s%N > "$ticket.tmp"
     mv "$ticket.tmp" "$ticket"
 }
-[[ -f "$ticket" ]] || enqueue
-touch "$ticket"
 
 queue_order() {
-    local now file
+    local now file name
     now="$(date +%s)"
     for file in "$queue"/*; do
         [[ -f "$file" && "$file" != *.tmp ]] || continue
-        if (( now - $(stat -c %Y "$file") > grace_s )); then
+        name="$(basename "$file")"
+        if (( now - $(stat -c %Y "$file") > grace_s )) ||
+            { [[ "$name" == sim-claim-* ]] && ! kill -0 "${name##*-}" 2>/dev/null; }; then
             rm -f "$file"
             continue
         fi
-        echo "$(head -1 "$file") $(basename "$file")"
+        echo "$(head -1 "$file") $name"
     done | sort | cut -d' ' -f2
 }
 
-(
-    while touch "$ticket" 2>/dev/null; do sleep 5; done
-) </dev/null >/dev/null 2>&1 &
-refresher=$!
-leave_queue() { kill "$refresher" 2>/dev/null || true; rm -f "$ticket"; }
-stop_refreshing() { kill "$refresher" 2>/dev/null || true; }
-if [[ -n "$bound" ]]; then
-    trap stop_refreshing EXIT
-else
-    trap leave_queue EXIT
-fi
+booted_by_tests="$state_root/$udid.booted-by-tests"
+is_booted() { [[ "$("$xcrun" simctl list devices booted)" == *"$udid"* ]]; }
+
+# The kernel lock covers test runs: the command inherits it, so it frees only when the whole run is
+# gone, however it was killed. The agent-device claim covers agents, who hold no process open.
+exec 9>>"$state_root/$udid.lock"
+has_lock=false
+holder=""
+has_files() {
+    local files=("$1"/*)
+    [[ -e "${files[0]}" ]]
+}
+
+# Any run still claiming the simulator is dead, or it would hold the lock.
+release_dead_runs() {
+    local dead
+    for dead in $(ad session list --json 2>/dev/null | jq -r '.data.sessions[].name | select(startswith("sim-claim-"))'); do
+        echo "sim-claim: releasing the claim $dead left when it was killed" >&2
+        ad close --session "$dead" --json >/dev/null 2>&1 || true
+    done
+}
+
+claim() {
+    local wait_s=$(( deadline - $(date +%s) )) was_booted=true
+    (( wait_s > 30 )) && wait_s=30
+    (( wait_s < 1 )) && wait_s=1
+    if [[ "$has_lock" == false ]]; then
+        holder="a test run"
+        /usr/bin/lockf -s -t "$wait_s" 9 || return 1
+        has_lock=true
+        release_dead_runs
+    fi
+    is_booted || was_booted=false
+    if [[ "$mode" == open ]]; then
+        out="$("$bound" open "$@" --wait "${wait_s}000" --json 2>&1 9>&-)" && rm -f "$booted_by_tests" && return
+    else
+        out="$(ad open --platform ios --udid "$udid" --session "$session" --wait "${wait_s}000" --json 2>&1)" && {
+            if [[ "$was_booted" == false ]]; then touch "$booted_by_tests"; fi
+            return
+        }
+    fi
+    if [[ "$out" != *DEVICE_IN_USE* ]]; then
+        echo "$out" >&2
+        rm -f "$ticket"
+        exit 1
+    fi
+    holder="$(jq -r '.error.details.session // empty' <<<"$out" 2>/dev/null || true)"
+    return 1
+}
+
+[[ -f "$ticket" ]] || enqueue
+if [[ "$mode" != open ]]; then trap 'rm -f "$ticket"' EXIT; fi
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-claim() {
-    local wait_ms=$(( (deadline - $(date +%s)) * 1000 ))
-    (( wait_ms > 30000 )) && wait_ms=30000
-    (( wait_ms < 1000 )) && wait_ms=1000
-    if [[ -n "$bound" ]]; then
-        "$bound" open "$@" --wait "$wait_ms" --json 2>&1
-    else
-        ad open --platform ios --udid "$udid" --session "$ticket_name" --wait "$wait_ms" --json 2>&1
-    fi
-}
-
 deadline=$(( $(date +%s) + timeout_s ))
-last_position=""
+announced=""
 while true; do
+    touch -c "$ticket"
     order="$(queue_order)"
-    position="$(grep -n -x -F "$ticket_name" <<<"$order" | cut -d: -f1 || true)"
+    position="$(grep -n -x -F "$session" <<<"$order" | cut -d: -f1 || true)"
     if [[ -z "$position" ]]; then
         # Dropped as stale (e.g. the Mac slept); rejoin at the back.
         enqueue
         continue
     fi
     if [[ "$position" == 1 ]]; then
-        if out="$(claim "$@")"; then
-            break
-        fi
-        if ! grep -q DEVICE_IN_USE <<<"$out"; then
-            echo "$out" >&2
-            leave_queue
-            exit 1
-        fi
-        if [[ "$last_position" != holder ]]; then
-            echo "sim-claim: next in line; waiting for the current holder:" >&2
-            grep '"message"' <<<"$out" >&2 || true
-            last_position=holder
-        fi
-        sleep 2
+        if claim "$@"; then break; fi
+        status="next in line, behind ${holder:-another session}"
     else
-        if [[ "$position" != "$last_position" ]]; then
-            echo "sim-claim: queued at position $position, behind $(head -1 <<<"$order")" >&2
-            last_position="$position"
-        fi
+        status="queued at position $position, behind $(head -1 <<<"$order")"
         sleep 3
     fi
+    if [[ "$status" != "$announced" ]]; then
+        echo "sim-claim: $status" >&2
+        announced="$status"
+    fi
     if (( $(date +%s) >= deadline )); then
-        echo "sim-claim: still queued after ${timeout_s}s; re-run the same command within ${grace_s}s to keep your place." >&2
+        echo "sim-claim: still queued after ${timeout_s}s" >&2
+        if [[ "$mode" == open ]]; then
+            echo "sim-claim: re-run the same command within ${grace_s}s to keep your place" >&2
+        fi
         exit 75
     fi
 done
-leave_queue
+rm -f "$ticket"
 
-if [[ -n "$bound" ]]; then
+if [[ "$mode" == open ]]; then
     echo "$out"
     echo "sim-claim: you hold the simulator; release it with device_close (shutdown:false) as soon as you're done." >&2
     exit 0
 fi
 
-echo "sim-claim: holding $udid as $ticket_name" >&2
-
-# Any command counts as activity, so this keeps the idle expiry from releasing a long run.
-(
-    trap 'if [[ -n "${timer:-}" ]]; then kill "$timer" 2>/dev/null || true; fi; exit 0' TERM
-    while true; do
-        sleep 300 >/dev/null 2>&1 &
-        timer=$!
-        wait "$timer"
-        if ad appstate --session "$ticket_name" --json 2>&1 | grep -q SESSION_IDLE_EXPIRED; then
-            echo "sim-claim: claim expired; another session may now use the simulator" >&2
-            exit
-        fi
-    done
-) &
-heartbeat=$!
+being_watched() { pgrep -x "Simulator|Device Hub" >/dev/null || pgrep -f serve-sim >/dev/null; }
 
 release() {
-    kill "$heartbeat" 2>/dev/null || true
-    ad close --session "$ticket_name" --json > /dev/null 2>&1 || true
+    local close=(close --session "$session" --json)
+    # Only strays can be here: nothing else runs tests while this holds the lock.
+    if has_files "$HOME/Library/Developer/XCTestDevices"; then
+        echo "sim-claim: deleting simulator clones" >&2
+        "$xcrun" simctl --set testing delete all >/dev/null 2>&1 || true
+    fi
+    if [[ -f "$booted_by_tests" ]] && ! has_files "$queue" && ! being_watched; then
+        close+=(--shutdown)
+        rm -f "$booted_by_tests"
+    fi
+    ad "${close[@]}" >/dev/null 2>&1 || true
 }
-trap release EXIT
 
-SIM_CLAIM_UDID="$udid" "$@"
+# Reads a pipe that this script and the command hold open: it closes when both are gone.
+watch_run() {
+    trap '' HUP INT TERM
+    local result
+    while true; do
+        result=0
+        read -r -t 300 || result=$?
+        (( result > 128 )) || break
+        # Any command counts as activity, so this keeps the idle expiry away from a long run.
+        if [[ "$(ad appstate --session "$session" --json 2>&1)" == *SESSION_IDLE_EXPIRED* ]] &&
+            ! ad open --platform ios --udid "$udid" --session "$session" --json >/dev/null 2>&1; then
+            echo "sim-claim: claim expired and another session took the simulator" >&2
+        fi
+    done
+    release
+}
+
+echo "sim-claim: holding $udid as $session" >&2
+exec 8> >(watch_run >/dev/null)
+watcher=$!
+
+command=("$@")
+if [[ "$mode" == test ]]; then
+    command+=(-destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO test-without-building)
+fi
+for index in "${!command[@]}"; do
+    # Clones are never allowed, whatever the caller asks for.
+    if [[ "${command[index]}" == -parallel-testing-enabled ]]; then command[index + 1]=NO; fi
+done
+
+SIM_CLAIM_UDID="$udid" "${command[@]}" <&0 &
+command_pid=$!
+trap 'kill -TERM "$command_pid" 2>/dev/null || true' HUP INT TERM
+status=0
+wait "$command_pid" || status=$?
+while kill -0 "$command_pid" 2>/dev/null; do
+    status=0
+    wait "$command_pid" || status=$?
+done
+echo finished >&8
+wait "$watcher" || true
+exit "$status"

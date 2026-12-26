@@ -1,10 +1,10 @@
 { config, lib, pkgs, ... }:
 let
   device = config.simulator.device;
-  skill = pkgs.runCommand "shared-ios-simulator-skill" { } ''
-    cp -R ${./skills/shared-ios-simulator} "$out"
+  skills = pkgs.runCommand "ios-simulator-skills" { } ''
+    cp -R ${./skills} "$out"
     chmod -R u+w "$out"
-    substituteInPlace "$out/SKILL.md" --replace-fail @device@ ${device}
+    substituteInPlace "$out/ios-simulator/SKILL.md" --replace-fail @device@ ${device}
   '';
 in
 {
@@ -29,15 +29,20 @@ in
       };
     };
 
-    home.file = builtins.listToAttrs (
-      map (directory: {
-        name = "${directory}/shared-ios-simulator";
-        value.source = skill;
-      }) [
-        ".agents/skills"
-        ".claude/skills"
-        ".gemini/config/skills"
-      ]
+    home.file = lib.mkMerge (
+      lib.mapCartesianProduct
+        ({ directory, skill }: { "${directory}/${skill}".source = "${skills}/${skill}"; })
+        {
+          directory = [
+            ".agents/skills"
+            ".claude/skills"
+            ".gemini/config/skills"
+          ];
+          skill = [
+            "ios-simulator"
+            "ios-simulator-preview"
+          ];
+        }
     );
   };
 }
