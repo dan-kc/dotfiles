@@ -1,8 +1,18 @@
-{ pkgs, device ? null }:
+{
+  pkgs,
+  device,
+  xcrun ? "/usr/bin/xcrun",
+}:
 pkgs.writeShellApplication {
   name = "sim-claim";
-  runtimeInputs = [ pkgs.nodejs pkgs.coreutils ];
-  text = pkgs.lib.optionalString (device != null) ''
-    export SIM_CLAIM_DEVICE="''${SIM_CLAIM_DEVICE:-${device}}"
-  '' + builtins.readFile ./sim-claim.sh;
+  runtimeInputs = [
+    pkgs.nodejs
+    pkgs.coreutils
+    pkgs.jq
+  ];
+  text = ''
+    udid="''${SIM_CLAIM_DEVICE:-${device}}"
+    xcrun="${xcrun}"
+  ''
+  + builtins.readFile ./sim-claim.sh;
 }
