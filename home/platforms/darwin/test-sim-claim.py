@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import signal
@@ -14,6 +15,7 @@ import json, os, sys, time
 from pathlib import Path
 fake = Path(os.environ['FAKE'])
 args = sys.argv[1:]
+(fake / 'agent-env').write_text(json.dumps(dict(os.environ)))
 claim, booted = fake / 'claim', fake / 'booted'
 value = lambda flag: args[args.index(flag) + 1]
 with open(fake / 'calls', 'a') as calls:
@@ -136,6 +138,14 @@ class SimClaimTests(unittest.TestCase):
     def test_clones_are_refused_for_any_command(self):
         _, out, err = self.run_claim('--', 'echo', '-parallel-testing-enabled', 'YES')
         self.assertEqual(out, '-parallel-testing-enabled NO\n', err)
+
+    def test_daemon_does_not_inherit_a_nix_shell(self):
+        self.env.update(SDKROOT='/nix/sdk', DEVELOPER_DIR='/nix/sdk')
+        self.run_claim('--', 'true')
+        agent_env = json.loads((self.root / 'agent-env').read_text())
+        self.assertTrue(agent_env['PATH'].startswith('/usr/bin:'))
+        self.assertNotEqual(agent_env.get('SDKROOT'), '/nix/sdk')
+        self.assertNotIn('/nix', agent_env['DEVELOPER_DIR'])
 
     def test_stray_clones_are_deleted(self):
         clone = self.root / 'Library/Developer/XCTestDevices/0AD1-42B'
