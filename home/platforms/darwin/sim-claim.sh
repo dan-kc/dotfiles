@@ -61,11 +61,13 @@ fi
 queue="$state_root/queue/$udid"
 mkdir -p "$state_dir" "$queue"
 
-# A daemon started here must not inherit the lock.
+# A daemon started here outlives this run and serves everyone, so it must not inherit the lock or a
+# Nix shell's SDK and xcrun, which has no simctl.
 ad() {
     local command=(agent-device)
     if [[ -n "$cli" ]]; then command=(node "$cli"); fi
-    AGENT_DEVICE_STATE_DIR="$state_dir" AGENT_DEVICE_NO_UPDATE_NOTIFIER=1 "${command[@]}" "$@" </dev/null 9>&-
+    /usr/bin/env -u SDKROOT PATH="/usr/bin:$PATH" AGENT_DEVICE_STATE_DIR="$state_dir" \
+        AGENT_DEVICE_NO_UPDATE_NOTIFIER=1 "${command[@]}" "$@" </dev/null 9>&-
 }
 
 # Queue: one ticket file per waiter, ordered by the enqueue time it holds. Waiters touch their ticket
