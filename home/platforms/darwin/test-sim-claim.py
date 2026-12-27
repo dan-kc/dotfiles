@@ -9,14 +9,16 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
 
-# Keeps one claim in $FAKE/claim, and whether the simulator is on in $FAKE/booted.
+# Keeps one claim in $FAKE/claim, and whether the simulator is on in $FAKE/booted. While $FAKE/orphaned
+# exists, the claim has lost its session. $FAKE/interrupt-close makes the next close do that, and
+# $FAKE/slow-close gives a test time to interrupt it.
 AGENT_DEVICE = r'''#!/usr/bin/env python3
 import json, os, sys, time
 from pathlib import Path
 fake = Path(os.environ['FAKE'])
 args = sys.argv[1:]
 (fake / 'agent-env').write_text(json.dumps(dict(os.environ)))
-claim, booted = fake / 'claim', fake / 'booted'
+claim, booted, orphaned = fake / 'claim', fake / 'booted', fake / 'orphaned'
 value = lambda flag: args[args.index(flag) + 1]
 with open(fake / 'calls', 'a') as calls:
     calls.write(' '.join(args) + '\n')
@@ -25,18 +27,28 @@ if args[0] == 'open':
     deadline = time.time() + int(value('--wait')) / 1000
     while claim.exists() and claim.read_text() != session:
         if time.time() > deadline:
-            print(json.dumps({'error': {'code': 'DEVICE_IN_USE', 'details': {'session': claim.read_text()}}}))
+            print(json.dumps({'error': {'code': 'DEVICE_IN_USE', 'details': {'owner': {'session': claim.read_text()}}}}))
             sys.exit(1)
         time.sleep(0.05)
     claim.write_text(session)
+    orphaned.unlink(missing_ok=True)
     booted.touch()
 if args[0] == 'close':
+    if (fake / 'slow-close').exists():
+        time.sleep(1)
+    if (fake / 'interrupt-close').exists():
+        (fake / 'interrupt-close').unlink()
+        orphaned.touch()
+    if orphaned.exists():
+        print(json.dumps({'error': {'code': 'SESSION_NOT_FOUND'}}))
+        sys.exit(1)
     if claim.exists() and claim.read_text() == session:
         claim.unlink()
         if '--shutdown' in args:
             booted.unlink()
-if args[0] == 'session':
-    print(json.dumps({'data': {'sessions': [{'name': claim.read_text()}] if claim.exists() else []}}))
+if args[:2] == ['device', 'status']:
+    claims = [{'owner': {'session': claim.read_text()}}] if claim.exists() else []
+    print(json.dumps({'data': {'claims': claims}}))
 else:
     print('{}')
 '''
@@ -192,6 +204,28 @@ class SimClaimTests(unittest.TestCase):
         status, _, err = self.run_claim('--timeout', 10, '--', 'true')
         self.assertEqual(status, 0, err)
         self.assertIn('left when it was killed', err)
+
+    def test_next_run_recovers_a_claim_without_a_session(self):
+        (self.root / 'claim').write_text('sim-claim-project-1')
+        (self.root / 'orphaned').touch()
+        status, _, err = self.run_claim('--timeout', 10, '--', 'true')
+        self.assertEqual(status, 0, err)
+        self.assertIn('sim-claim-project-1 left when it was killed', err)
+        self.assertFalse(self.claimed())
+
+    def test_interrupted_close_is_retried(self):
+        (self.root / 'interrupt-close').touch()
+        status, _, err = self.run_claim('--', 'true')
+        self.assertEqual(status, 0, err)
+        self.assertFalse(self.claimed())
+
+    def test_release_survives_killing_the_process_group(self):
+        (self.root / 'slow-close').touch()
+        holder = self.hold()
+        holder.terminate()
+        self.eventually(lambda: '\nclose ' in self.calls(), 'never started releasing')
+        os.killpg(holder.pid, signal.SIGKILL)
+        self.eventually(lambda: not self.claimed(), 'release died with the run')
 
     def test_terminating_stops_the_command_and_releases(self):
         holder = self.hold()

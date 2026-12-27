@@ -113,13 +113,32 @@ has_files() {
     [[ -e "${files[0]}" ]]
 }
 
-# Any run still claiming the simulator is dead, or it would hold the lock.
-release_dead_runs() {
-    local dead
-    for dead in $(ad session list --json 2>/dev/null | jq -r '.data.sessions[].name | select(startswith("sim-claim-"))'); do
-        echo "sim-claim: releasing the claim $dead left when it was killed" >&2
-        ad close --session "$dead" --json >/dev/null 2>&1 || true
+# An interrupted close ends the session but keeps its claim, which only the same session can take back.
+drop_claim() {
+    local owner="$1" reopened
+    shift
+    for _ in 1 2 3; do
+        if ad close --session "$owner" --json "$@" >/dev/null 2>&1; then return; fi
+        reopened="$(ad open --platform ios --udid "$udid" --session "$owner" --wait 1000 --json 2>&1 || true)"
+        if [[ "$reopened" == *DEVICE_IN_USE* && "$(claim_owner)" != "$owner" ]]; then return; fi
     done
+    echo "sim-claim: could not release the claim of $owner" >&2
+    return 1
+}
+
+claim_owner() {
+    ad device status --platform ios --udid "$udid" --json 2>/dev/null |
+        jq -r '.data.claims[]?.owner.session // empty' 2>/dev/null || true
+}
+
+# Any run still claiming the simulator is dead, or it would hold the lock.
+release_dead_run() {
+    local owner
+    owner="$(claim_owner)"
+    if [[ "$owner" == sim-claim-* ]]; then
+        echo "sim-claim: releasing the claim $owner left when it was killed" >&2
+        drop_claim "$owner" || true
+    fi
 }
 
 claim() {
@@ -130,7 +149,7 @@ claim() {
         holder="a test run"
         /usr/bin/lockf -s -t "$wait_s" 9 || return 1
         has_lock=true
-        release_dead_runs
+        release_dead_run
     fi
     is_booted || was_booted=false
     if [[ "$mode" == open ]]; then
@@ -146,7 +165,7 @@ claim() {
         rm -f "$ticket"
         exit 1
     fi
-    holder="$(jq -r '.error.details.session // empty' <<<"$out" 2>/dev/null || true)"
+    holder="$(jq -r '.error.details | .owner.session // .session // empty' <<<"$out" 2>/dev/null || true)"
     return 1
 }
 
@@ -196,17 +215,17 @@ fi
 being_watched() { pgrep -x "Simulator|Device Hub" >/dev/null || pgrep -f serve-sim >/dev/null; }
 
 release() {
-    local close=(close --session "$session" --json)
+    local shutdown=()
     # Only strays can be here: nothing else runs tests while this holds the lock.
     if has_files "$HOME/Library/Developer/XCTestDevices"; then
         echo "sim-claim: deleting simulator clones" >&2
         "$xcrun" simctl --set testing delete all >/dev/null 2>&1 || true
     fi
     if [[ -f "$booted_by_tests" ]] && ! has_files "$queue" && ! being_watched; then
-        close+=(--shutdown)
+        shutdown=(--shutdown)
         rm -f "$booted_by_tests"
     fi
-    ad "${close[@]}" >/dev/null 2>&1 || true
+    drop_claim "$session" "${shutdown[@]}" || true
 }
 
 # Reads a pipe that this script and the command hold open: it closes when both are gone.
@@ -223,7 +242,9 @@ watch_run() {
             echo "sim-claim: claim expired and another session took the simulator" >&2
         fi
     done
-    release
+    # Whatever kills this run's group or children must not interrupt the release, so it gets its own
+    # group and no parent. It keeps the lock, and cat waits for it.
+    ( set -m; release & ) | cat >/dev/null
 }
 
 echo "sim-claim: holding $udid as $session" >&2
